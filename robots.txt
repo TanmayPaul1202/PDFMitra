@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://tanmaypaul1202.github.io/PDFMitra/sitemap.xml
