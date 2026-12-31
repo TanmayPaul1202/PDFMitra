@@ -1,0 +1,26 @@
+{
+ "name": "pdfmitra-phone",
+ "version": "1.1.0",
+ "description": "PDFMitra for Android: PDF tools that work without internet",
+ "scripts": {
+  "test": "node --test test/tools.test.mjs",
+  "build": "vite build"
+ },
+ "keywords": [],
+ "author": "",
+ "license": "AGPL-3.0-or-later",
+ "dependencies": {
+  "@xmldom/xmldom": "^0.9.12",
+  "fflate": "^0.8.4",
+  "mammoth": "^1.13.1",
+  "mupdf": "^1.28.6",
+  "pptxgenjs": "^4.0.1",
+  "tesseract.js": "^7.0.0",
+  "tesseract.js-core": "^7.0.0"
+ },
+ "devDependencies": {
+  "playwright-core": "^1.66.1",
+  "vite": "^8.4.6"
+ },
+ "type": "module"
+}

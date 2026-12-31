@@ -1,0 +1,14 @@
+PySide6-Essentials==6.8.3
+pymupdf==2.3
+pikepdf==10.20.1
+pdf2docx==0.5.13
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+tesserocr==2.13.0
+pillow==13.0.0
+pillow-heif==1.9.0
+opencv-python-headless==5.1.0.95
+numpy==2.6.0
+msoffcrypto-tool==6.1.2
+olefile==0.47

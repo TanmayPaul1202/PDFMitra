@@ -1,0 +1,4 @@
+// Writes the frames the laptop app plays: node test/frames.mjs OUT.json.gz [sheet.html]
+import fs from "node:fs"; import { gzipSync } from "node:zlib"; import { IDS, scene, DOING, SECONDS } from "../src/scenes.js";
+const N = 70; fs.writeFileSync(process.argv[2], gzipSync(JSON.stringify({ seconds: SECONDS, doing: DOING, scenes: Object.fromEntries(IDS.map(id => [id, Array.from({ length: N }, (_, i) => scene(id, i / N))])) }), { level: 9 }));
+if (process.argv[3]) fs.writeFileSync(process.argv[3], `<body style="margin:0;background:#EEF2FC;font:12px sans-serif;width:1840px">${IDS.map(id => `<div style="display:inline-block;width:455px"><b>${id}</b><br>${[.2, .4, .85].map(t => `<svg width="148" viewBox="0 0 320 200" style="background:#fff;margin:1px">${scene(id, t)}</svg>`).join("")}</div>`).join("")}</body>`);

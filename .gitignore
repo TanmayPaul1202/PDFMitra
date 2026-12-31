@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+build/
+dist/
+.gradle/
+local.properties
+# never publish the signing key
+*.jks
+*.keystore
+keystore.properties
+# large third-party files, see "Build it yourself" in the README
+laptop/tessdata
+laptop/gs
