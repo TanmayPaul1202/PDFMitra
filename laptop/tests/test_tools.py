@@ -1,4 +1,4 @@
-import base64, io, re
+import base64, io, os, re
 from pathlib import Path
 import pymupdf, pytest
 from PIL import Image, ImageDraw
@@ -176,3 +176,53 @@ def test_redact_words_keeps_the_next_line(tmp_path):
     with pymupdf.open(out[0]) as d:
         text = d[0].get_text()
     assert "animal" not in text and "Green plants make food for growth" in text and "too. Every" in text
+
+# ---- translate, AI summary
+def _t(tmp_path, tid, f, **o):
+    from offlinepdf import tools
+    c = tools.Ctx(tmp_path, Path(f).stem); t = tools.TOOLS[tid]
+    return t.run(str(f), {**t.defaults(), **o}, c)[0], c
+
+def notes_pdf(p):
+    d = pymupdf.open(); g = d.new_page(); g.draw_rect((60, 60, 535, 100), color=None, fill=(.9, .95, 1))
+    g.insert_htmlbox((72, 66, 523, 98), "<h2 style='margin:0;text-align:center;color:#2340B8'>Photosynthesis</h2>")
+    g.insert_htmlbox((72, 120, 523, 220), "<p>Green plants make food from sunlight, water and carbon dioxide. This process is called photosynthesis. It happens in the leaves of the plant.</p>")
+    g.insert_htmlbox((72, 230, 523, 330), "<ul><li>Leaves take in carbon dioxide.</li><li>Roots carry water to the leaf.</li></ul><p>Read more at https://example.com</p>")
+    for r in range(2):
+        for k, w in enumerate([["Part", "Work"], ["Root", "Takes in water"]][r]):
+            b = pymupdf.Rect(72 + k * 150, 350 + r * 24, 222 + k * 150, 374 + r * 24); g.draw_rect(b); g.insert_text((b.x0 + 4, b.y1 - 7), w, fontsize=11)
+    d.save(p); return p
+
+@pytest.mark.parametrize("to,rng", [("hi", "\u0900-\u097f"), ("gu", "\u0a80-\u0aff")])
+def test_translate(tmp_path, to, rng):
+    import re
+    out, c = _t(tmp_path, "translate", notes_pdf(tmp_path / "n.pdf"), to=to); d = pymupdf.open(out); t = d[0].get_text()
+    if os.environ.get("SHOT"): d[0].get_pixmap(dpi=90).save(f"{os.environ['SHOT']}tr-{to}.png")
+    assert len(re.findall(f"[{rng}]", t)) > 150 and "Green plants" not in t and "Leaves take" not in t and "example.com" in t and len(d) == 1
+    assert os.path.getsize(out) < 600_000
+    from offlinepdf import translate as tr
+    there = tr.translate(["Green plants make food from sunlight and water."], "en", to); back = tr.translate(there, to, "en")[0].lower(); assert "plants" in back and "water" in back
+
+def test_translate_scan_and_same_language(tmp_path):
+    d = pymupdf.open(notes_pdf(tmp_path / "n.pdf")); s = pymupdf.open(); s.new_page().insert_image((0, 0, 595, 842), stream=d[0].get_pixmap(dpi=200).tobytes("png")); s.save(tmp_path / "s.pdf")
+    out, _ = _t(tmp_path, "translate", tmp_path / "s.pdf"); t = pymupdf.open(out)
+    if os.environ.get("SHOT"): t[0].get_pixmap(dpi=90).save(f"{os.environ['SHOT']}tr-scan.png")
+    assert "प" in t[0].get_text()
+    with pytest.raises(core.ConvertError) as e: _t(tmp_path, "translate", tmp_path / "n.pdf", to="en")
+    assert "already" in e.value.title
+
+def test_ai_summary(tmp_path, monkeypatch):
+    import json, threading; from http.server import BaseHTTPRequestHandler, HTTPServer; from offlinepdf import tools; from docx import Document
+    seen = []
+    class H(BaseHTTPRequestHandler):
+        def go(self, d): b = json.dumps(d).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        def do_GET(self): self.go({"models": models})
+        def do_POST(self): seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"])))); self.go({"response": "<think>hm</think>- Plants make **food**.\n- Roots carry water."})
+        def log_message(self, *a): pass
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start(); f = notes_pdf(tmp_path / "n.pdf")
+    monkeypatch.setattr(tools, "OLLAMA", f"http://127.0.0.1:{srv.server_port}"); models = [{"name": "big:cloud"}, {"name": "x", "remote_host": "https://ollama.com"}, {"name": "nomic-embed-text"}]
+    with pytest.raises(core.ConvertError) as e: _t(tmp_path, "points", f, how="ai")
+    assert "no model" in e.value.title and not seen; models.append({"name": "small:4b"})
+    out, c = _t(tmp_path, "points", f, how="ai"); assert [p.text for p in Document(out).paragraphs][1:] == ["Plants make food.", "Roots carry water."] and seen[0]["model"] == "small:4b"; srv.shutdown(); srv.server_close()
+    with pytest.raises(core.ConvertError) as e: _t(tmp_path, "points", f, how="ai")
+    assert "isn't running" in e.value.title

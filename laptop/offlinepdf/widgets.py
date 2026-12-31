@@ -44,10 +44,10 @@ QPushButton:disabled { color: #8089A8; background: #EEF1F9; border-color: #D5DDF
 #pill { border-radius: 18px; padding: 6px 16px; min-height: 22px; }
 #card { text-align: left; padding: 0; border: 1px solid #D5DDF3; border-radius: 12px; }
 #card:hover, #card:focus { border: 2px solid #2340B8; background: #FFFFFF; }
-#go { background: #FFC02E; border: none; border-radius: 10px; font-family: 'Baloo 2'; font-size: 20px; font-weight: 700; padding: 10px 26px; }
-#go:hover { background: #FFD061; }
+#go { background: #FFC02E; border: 3px solid #FFC02E; border-radius: 10px; font-family: 'Baloo 2'; font-size: 20px; font-weight: 700; padding: 7px 24px; }
+#go:hover { background: #FFD061; border-color: #FFD061; }
 #go:focus { border: 3px solid #1D2547; }
-#go:disabled { background: #E3E7F2; color: #8089A8; }
+#go:disabled { background: #E3E7F2; border-color: #E3E7F2; color: #8089A8; }
 QLineEdit { background: #FFFFFF; border: 1px solid #A9B8E8; border-radius: 8px; padding: 4px 8px; min-height: 22px; }
 QListWidget, QGraphicsView { background: #DCE3F5; border: 1px solid #C3CEEB; border-radius: 10px; }
 QListWidget::item { padding: 4px; border-radius: 6px; }

@@ -140,3 +140,17 @@ def test_shows_what_happens(win, tmp_path):
     (tmp_path/"bad.pdf").write_bytes(b"junk"); p.clear_all(); assert st.isHidden(); p.add([str(tmp_path/"bad.pdf")]); p.start(); assert st.isHidden()
     p.clear_all(); p.add([str(tmp_path/"a.pdf")]); p.start(); st.stop.click(); assert st.isHidden() and p.rows[0].state == "ready"
     win.home(); c = win.start.sections[0][2][0]; win.start.show_film(c.tool); pump(20); shot(win, "homefilm")
+
+def test_phone_camera(win, tmp_path, monkeypatch):
+    import threading, urllib.error, urllib.request; from offlinepdf import phonecam
+    monkeypatch.setattr(phonecam.Path, "home", lambda: tmp_path); monkeypatch.setattr(phonecam, "addresses", lambda: ["127.0.0.1"])
+    p = use(win, "scan", []); shot(win, "scan-empty"); d = phonecam.PhoneDialog(p); d.arrived.connect(lambda f: p.add([f])); d.show(); shot(d, "phone"); url, codes = d.url, []
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    def ask(u, data=None):
+        try: codes.append(op.open(urllib.request.Request(u, data), timeout=5).status)
+        except urllib.error.HTTPError as e: codes.append(e.code)
+    def send():
+        ask(url); ask(url, Path(photo(tmp_path / "a.jpg")).read_bytes()); ask(url, b"not a photo"); ask(url[:-3] + "abc", b"x"); ask(url[:-3] + "abc")
+    t = threading.Thread(target=send); t.start()
+    while t.is_alive(): pump()
+    pump(20); assert codes == [200, 200, 415, 404, 404] and len(p.rows) == 1 and p.rows[0].kind == "image" and "1 photo received" in d.state.text(); d.accept(); d.accept()

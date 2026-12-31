@@ -43,7 +43,7 @@ Section
   CreateShortcut "$DESKTOP\PDFMitra.lnk" "$INSTDIR\PDFMitra.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "PDFMitra"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.5"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.6"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\PDFMitra.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

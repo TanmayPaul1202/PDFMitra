@@ -22,9 +22,9 @@ Get the newest version from the [Releases page](../../releases/latest).
 | Organise pages | Merge, split, remove, extract, organise, rotate, crop, compress, repair |
 | Edit | Edit, sign, forms, watermark, page numbers |
 | Security | Protect with a password, unlock, redact |
-| Read and study | Read scanned pages (English, Hindi, Gujarati), compare, key points, workflow |
+| Read and study | Read scanned pages (English, Hindi, Gujarati), translate (English, Hindi, Gujarati), compare, summary, workflow |
 
-The laptop app has 33 tools and the phone app has 32. Every tool shows a small moving picture of what it is doing, with live progress.
+The laptop app has 34 tools and the phone app has 33. Every tool shows a small moving picture of what it is doing, with live progress.
 
 ![The laptop app's home screen](docs/laptop.png)
 
@@ -38,11 +38,16 @@ The laptop app has 33 tools and the phone app has 32. Every tool shows a small m
 ## Good to know
 
 - On the laptop, Word, PowerPoint and Excel to PDF need Microsoft Office or [LibreOffice](https://www.libreoffice.org/download/). Web page to PDF needs Microsoft Edge or Chrome.
+- Translation runs on your device, with the same engine and models as Firefox. Check names, numbers and important sentences.
+- On the laptop, Scan to PDF can use your phone's camera over the same Wi-Fi or a hotspot.
+- The laptop's Summary tool picks the main sentences. If [Ollama](https://ollama.com/) is installed, it can also write the summary with an AI model that runs on the laptop.
 - Turning a web address into a PDF is the one thing that needs internet.
 - PDF/A, old `.doc`, `.xls` and `.ppt` files, web addresses and making new form fields are only in the laptop app.
 - The phone app doesn't ask for permission to use the internet.
 
 ## Build it yourself
+
+First download the translation models, about 60 MB: `python get-models.py`
 
 ### Laptop (`laptop/`)
 
@@ -89,7 +94,7 @@ node test/frames.mjs ../laptop/art/scenes.json.gz
 
 ## Built with
 
-[MuPDF and PyMuPDF](https://mupdf.com/), [Tesseract](https://github.com/tesseract-ocr/tesseract), [Tesseract.js](https://github.com/naptha/tesseract.js), [Qt for Python](https://doc.qt.io/qtforpython-6/), [pikepdf](https://github.com/pikepdf/pikepdf), [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx), [Ghostscript](https://ghostscript.com/), [mammoth](https://github.com/mwilliamson/mammoth.js) and [PptxGenJS](https://github.com/gitbrent/PptxGenJS). The fonts are Baloo 2 and Mukta, under the SIL Open Font License.
+[MuPDF and PyMuPDF](https://mupdf.com/), [Tesseract](https://github.com/tesseract-ocr/tesseract), [Tesseract.js](https://github.com/naptha/tesseract.js), [Qt for Python](https://doc.qt.io/qtforpython-6/), [pikepdf](https://github.com/pikepdf/pikepdf), [pdf2docx](https://github.com/ArtifexSoftware/pdf2docx), [Ghostscript](https://ghostscript.com/), [Bergamot](https://browser.mt/) with [Mozilla's translation models](https://github.com/mozilla/translations), [PyMiniRacer](https://github.com/bpcreech/PyMiniRacer), [mammoth](https://github.com/mwilliamson/mammoth.js) and [PptxGenJS](https://github.com/gitbrent/PptxGenJS). The fonts are Baloo 2 and Mukta, under the SIL Open Font License.
 
 ## Licence
 

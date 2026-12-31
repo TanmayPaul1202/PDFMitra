@@ -31,8 +31,9 @@ export const TOOLS = [
   T("redact", "safe", "Redact PDF", "Black out private details", "pdf", "Save PDF", { one: true, editor: ["redact"], opts: [{ key: "find", label: "Also remove these words", type: "text", def: "", hint: "Separate with commas" }] }),
   T("ocr", "read", "Read scanned PDF", "Make scans searchable (OCR)", "pdf", "Read text", { opts: [lang(), { key: "all", label: "Read every page again", type: "check", def: false }] }),
   T("compare", "read", "Compare PDF", "See what changed", "pdf", "Compare", { together: true, need: 2, max: 2 }),
-  T("points", "read", "Key points", "Main sentences from a file", "pdf", "Find key points", { opts: [{ key: "count", label: "How many", type: "choice", def: "10", list: [["5", "5"], ["10", "10"], ["20", "20"]] }] }),
-  T("workflow", "read", "Workflow", "Run several tools in one go", "pdf", "Run steps", { steps: ["ocr", "numbers", "watermark", "compress", "protect", "to_word", "to_slides", "to_excel", "to_jpg", "to_md"] }),
+  T("translate", "read", "Translate PDF", "English, Hindi and Gujarati", "pdf", "Translate", { opts: [{ key: "to", label: "Translate into", type: "choice", def: "hi", list: [["hi", "Hindi"], ["gu", "Gujarati"], ["en", "English"]] }, { key: "read", label: "Read text in scanned pages", type: "check", def: true }, lang(o => o.read), pages] }),
+  T("points", "read", "Summary", "Main points of a file", "pdf", "Make summary", { opts: [{ key: "count", label: "How many", type: "choice", def: "10", list: [["5", "5"], ["10", "10"], ["20", "20"]] }] }),
+  T("workflow", "read", "Workflow", "Run several tools in one go", "pdf", "Run steps", { steps: ["ocr", "translate", "numbers", "watermark", "compress", "protect", "to_word", "to_slides", "to_excel", "to_jpg", "to_md"] }),
 ];
 export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 export const KINDS = {

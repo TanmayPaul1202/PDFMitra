@@ -238,6 +238,10 @@ class ToolPage(QWidget):
         self.web.returnPressed.connect(self.add_web)
         lay.addWidget(self.web)
         self.web.setVisible(tool.id == "html")
+        self.phone = QPushButton("Use your phone's camera")
+        self.phone.clicked.connect(self.from_phone)
+        lay.addWidget(self.phone, 0, Qt.AlignHCenter)
+        self.phone.setVisible(tool.id in ("scan", "photos"))
         self.middle = QHBoxLayout()
         holder = QWidget(objectName="rows")
         self.list = QVBoxLayout(holder)
@@ -355,6 +359,13 @@ class ToolPage(QWidget):
         if not self.editor:
             QTimer.singleShot(0, row, lambda: motion.grow(row))
 
+    def from_phone(self):
+        from .phonecam import PhoneDialog
+        d = PhoneDialog(self)
+        d.arrived.connect(lambda f: self.add([f]))
+        d.exec()
+        d.deleteLater()
+
     def add_web(self):
         a = self.web.text().strip()
         if a:
@@ -394,7 +405,7 @@ class ToolPage(QWidget):
             self.drop.setVisible(not busy)
         self.clear.setText("Close this file" if self.editor else "Clear list")
         self.clear.setVisible((bool(self.rows) or bool(self.editor)) and not busy)
-        for w in (self.change, self.same, self.drop, self.web, self.back):
+        for w in (self.change, self.same, self.drop, self.web, self.back, self.phone):
             w.setEnabled(not busy)
         self.form.setEnabled(not busy)
         for r in self.rows:
@@ -650,7 +661,7 @@ class Home(QWidget):
         self.add([])
 
     WORDS = {"merge": "join combine", "split": "cut separate", "compress": "small size reduce", "photos": "jpg image picture", "ocr": "scan text",
-             "protect": "lock password", "unlock": "password open", "points": "summary summarise", "numbers": "numbering", "redact": "hide black",
+             "protect": "lock password", "unlock": "password open", "points": "key points summarise ai", "translate": "language hindi gujarati english bhasha", "numbers": "numbering", "redact": "hide black",
              "sheet": "xls spreadsheet", "slides": "ppt", "word": "doc", "to_word": "doc", "to_slides": "ppt", "to_excel": "xls table",
              "sign": "signature", "organise": "organize reorder sort", "html": "website link url", "scan": "camera", "forms": "fill", "workflow": "automatic batch"}
 

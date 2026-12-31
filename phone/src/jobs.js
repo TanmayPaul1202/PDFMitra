@@ -2,6 +2,7 @@
 import mammoth from "mammoth";
 import PptxGenJS from "pptxgenjs";
 import { m, Fail, open, save, size, render, pagesFrom, somePages, esc, layoutHtml, toPdf, htmlBox, Pen, addPage, blocks, words, rows, tables, RGB, GRAY, A4 } from "./pdf.js";
+import { NAMES, language } from "./translate.js";
 import { writeDocx, writeXlsx, readXlsx, readPptx, unpack, MIME } from "./office.js";
 
 const stem = n => n.replace(/\.[^.]{1,5}$/, "");
@@ -356,6 +357,40 @@ const J = {
     c.note(gone.length + added.length ? `${gone.length} words removed or changed, ${added.length} words added or changed` : "The words are the same in both files");
     return [out(stem(files[1].name) + " - compared.pdf", save(d))];
   },
+  async translate([f], o, c) {                               // the translation goes where the old text was, in the same size and colour
+    const d = open(f), want = o.to || "hi", chosen = somePages(o.pages, d.countPages()), scans = new Set(chosen.filter(i => scanned(d.loadPage(i)))), jobs = [], all = {}; let found = 0;
+    if (scans.size && o.read) await readPages(d, [...scans], o.lang || "eng", c);
+    for (const i of chosen) for (const lines of all[i] = pieces(d.loadPage(i))) {
+      found++; const text = lines.map(l => l.text.trim()).join(" ").replace(/([a-z])- (?=[a-z])/g, "$1").replace(/\s+/g, " "), mark = text.match(BULLET)?.[0] || "", body = text.slice(mark.length), have = language(body.replace(/\S+@\S+|https?:\/\/\S+|www\.\S+/g, ""));
+      if (scans.has(i) && !/[A-Za-z]{3}|[\u0900-\u0aff]{2}/.test(body)) continue;      // lines of a table, misread as letters
+      if (have && have !== want) jobs.push({ i, lines, mark: mark.trim(), body, have });
+    }
+    if (!jobs.length) throw found ? new Fail("none", `This PDF is already in ${NAMES[want]}`, "Choose another language to translate into.") : new Fail("none", "No readable text was found", "If this is a scan, switch on “Read text in scanned pages”.");
+    let done = 0; for (const have of new Set(jobs.map(j => j.have))) { const mine = jobs.filter(j => j.have === have), got = await c.translate(mine.map(j => j.body), have, want, v => c.progress((done + v * mine.length) / jobs.length, `Translating from ${NAMES[have]}`)); mine.forEach((j, k) => j.out = got[k]); done += mine.length; }
+    const small = new Set();
+    for (const i of new Set(jobs.map(j => j.i))) {
+      const page = d.loadPage(i), [W, H] = size(page), scan = scans.has(i), mine = jobs.filter(j => j.i === i), boxes = all[i].flat().map(l => l.box), shot = scan ? render(page, 1) : null, covers = [];
+      for (const j of mine) for (const l of j.lines) { const [a, b, x, y] = l.box, h = y - b; if (scan) { const r = [a - 2, b - h * .12, x + 2, y + h * .28]; covers.push([r, paper(shot, r)]); } else page.createAnnotation("Redact").setRect([a, b + h * .22, x, y - h * .22]); }
+      if (!scan) page.applyRedactions(false, m.PDFPage.REDACT_IMAGE_NONE, m.PDFPage.REDACT_LINE_ART_NONE, m.PDFPage.REDACT_TEXT_REMOVE);
+      else for (const [r] of covers) page.createAnnotation("Redact").setRect(r);
+      if (scan) page.applyRedactions(false, m.PDFPage.REDACT_IMAGE_PIXELS, m.PDFPage.REDACT_LINE_ART_NONE, m.PDFPage.REDACT_TEXT_REMOVE); shot?.destroy();
+      const pen = new Pen(d, d.loadPage(i)); for (const [r, col] of covers) pen.rect(r, { fill: col });
+      for (const j of mine) {
+        const n = j.lines.length, r = [0, 1, 2, 3].map(k => Math[k < 2 ? "min" : "max"](...j.lines.map(l => l.box[k]))), look = j.lines[0].spans.slice().sort((a, b) => b.text.length - a.text.length)[0];
+        const mid = n < 4 && Math.abs(r[0] + r[2] - W) < 12 && r[0] > W * .15;
+        const beside = boxes.filter(b => b[0] >= r[2] - 1 && b[1] < r[3] && b[3] > r[1]).map(b => b[0]), below = boxes.filter(b => b[1] >= r[3] - 2 && b[0] < r[2] && b[2] > r[0]).map(b => b[1]);
+        let right = Math.min(...beside, Math.max(r[2], W - Math.max(30, Math.min(r[0], 72)))) - 2; const foot = Math.max(Math.min(...below, H - 18), r[3] + 1), left = mid ? W - right : r[0];
+        if (n > 1 && !mid) right = Math.max(r[2] + 2, Math.min(right, r[2] + (r[2] - r[0]) * .05));
+        const w = Math.max(12, right - left), full = scan ? j.lines.reduce((s, l) => s + l.box[3] - l.box[1], 0) / n * .95 : look.size, body = `<p>${esc((j.mark + " " + j.out).trim())}</p>`; let sz = full, doc;
+        for (;;) { doc = htmlBox(body, w, foot - r[1] + 1, `p{font-size:${sz.toFixed(2)}pt;line-height:1.2;color:${scan ? "#000000" : look.color};font-weight:${look.bold ? "bold" : "normal"};text-align:${mid ? "center" : "left"}}`); if (doc.countPages() < 2 || sz < 3) break; sz *= .93; }
+        if (sz < full * .7) small.add(i); const ready = toPdf(doc); ready.subsetFonts(); pen.form(ready, 0, () => [1, 0, 0, 1, left, r[1]]);
+      }
+      pen.done();
+    }
+    if (small.size) c.warn(`The translation is longer than the space on ${list([...small])}, so the letters there are small.`); if (scans.size && !o.read) c.warn(`Scanned ${list([...scans])} stayed as they are.`);
+    c.note("Translated on this phone. Check names, numbers and important sentences");
+    return [out(`${stem(f.name)} - ${NAMES[want]}.pdf`, save(d))];
+  },
   async points([f], o, c) {
     const d = open(f), sents = [];
     for (let i = 0; i < d.countPages(); i++) for (const b of blocks(d.loadPage(i))) for (const s of b.lines.map(l => l.text.trim()).join(" ").replace(/([a-z])- (?=[a-z])/g, "$1").replace(/\s+/g, " ").split(/(?<=[.!?।])\s+(?=\S)/)) { const n = s.split(" ").length; if (n >= 6 && n <= 60) sents.push([i, s.trim()]); }
@@ -365,7 +400,7 @@ const J = {
     for (const k of [...sents.keys()].sort((a, b) => score[b] - score[a])) { if (pick.length >= +o.count) break; if (pick.every(j => [...norm[k]].filter(w => norm[j].has(w)).length < .6 * Math.max(1, norm[k].size))) pick.push(k); }
     pick.sort((a, b) => a - b); c.note("These are sentences copied from your file, chosen by how often their ideas repeat");
     c.text = pick.map(k => `${sents[k][1]} (page ${sents[k][0] + 1})`);
-    return [out(stem(f.name) + " - key points.docx", writeDocx([{ head: 1, runs: [{ text: "Key points: " + stem(f.name) }] }, ...c.text.map(t => ({ bullet: true, runs: [{ text: t }] }))]))];
+    return [out(stem(f.name) + " - summary.docx", writeDocx([{ head: 1, runs: [{ text: "Summary: " + stem(f.name) }] }, ...c.text.map(t => ({ bullet: true, runs: [{ text: t }] }))]))];
   },
   async workflow([f], o, c) {
     if (!o.steps?.length) throw new Fail("choice", "Add a step", "Choose what to do with the file.");
@@ -437,6 +472,30 @@ function paras(b) {                                         // a block can hold 
   const g = [], R = b.box[2];
   for (const l of b.lines) { const p = g.at(-1)?.at(-1), full = p && p.box[2] > R - (R - b.box[0]) * .22; if (p && full && !/^\s*([•●▪◦‣]|\d+[.)]\s)/.test(l.text) && Math.abs(p.spans[0].size - l.spans[0].size) < 1.5) g.at(-1).push(l); else g.push([l]); }
   return g;
+}
+const BULLET = /^\s*([•▪◦●*–-]|\(?(\d{1,3}|[a-zA-Z])[.)])\s+/;
+function pieces(page) {                                     // the page's text in pieces that belong together: lists of lines
+  const res = [];
+  for (const b of blocks(page)) {
+    const cols = []; for (const l of b.lines) {                // lines side by side, as in a table row, are separate pieces
+      const p = cols.at(-1)?.at(-1)?.box; if (p && l.box[1] > p[1] + (p[3] - p[1]) * .5 && l.box[0] < p[2] && l.box[2] > p[0]) cols.at(-1).push(l); else cols.push([l]);
+    }
+    for (const lines of cols) {
+      const x0 = Math.min(...lines.map(l => l.box[0])), x1 = Math.max(...lines.map(l => l.box[2])); let part = [];
+      for (const l of lines) {
+        if (Math.abs(l.dir[1]) > .01 || l.dir[0] < 0) continue; const last = part.at(-1), z = l.spans[0].size;
+        if (last && (BULLET.test(l.text) || Math.abs(z - last.spans[0].size) > .15 * z || (last.box[2] < x1 - .25 * (x1 - x0) && /[.!?।:]\s*$/.test(last.text)))) { res.push(part); part = []; }
+        part.push(l);
+      }
+      if (part.length) res.push(part);
+    }
+  }
+  return res;
+}
+function paper(px, r) {                                     // the most common colour in a part of a page picture
+  const w = px.getWidth(), h = px.getHeight(), s = px.getStride(), n = px.getNumberOfComponents(), d = px.getPixels(), seen = new Map(); let best = "#ffffff", top = 0;
+  for (let y = Math.max(0, r[1] | 0); y < Math.min(h, r[3]); y++) for (let x = Math.max(0, r[0] | 0); x < Math.min(w, r[2]); x += 2) { const k = y * s + x * n, c = "#" + [0, 1, 2].map(i => d[k + i].toString(16).padStart(2, "0")).join(""), v = (seen.get(c) || 0) + 1; seen.set(c, v); if (v > top) { top = v; best = c; } }
+  return best;
 }
 function evenOcr(bs) {                                      // text read from a picture has jumpy letter sizes
   const all = bs.flatMap(b => b.lines || []).flatMap(l => l.spans).filter(s => /glyphless/i.test(s.name)), sizes = all.map(s => s.size).sort((a, b) => a - b), mid = sizes[sizes.length >> 1];

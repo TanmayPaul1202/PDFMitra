@@ -1,6 +1,7 @@
 // Runs in a worker so the screen never freezes.
 import { createWorker } from "tesseract.js";
 import { useFonts, Fail } from "./pdf.js";
+import { translator, unpack } from "./translate.js";
 import * as jobs from "./jobs.js";
 import { corners, straighten, clean, WHOLE } from "./scan.js";
 const base = new URL("..", self.location.href).href;         // the worker file sits in assets/
@@ -29,7 +30,8 @@ async function ocr(png, lang, step) {
   const r = await reader.recognize(new Blob([png], { type: "image/png" }), { pdfTextOnly: true }, { pdf: true, text: true });
   return { text: r.data.text, pdf: Uint8Array.from(r.data.pdf) };
 }
-const hooks = {
+const translate = translator(async n => unpack(n, new Uint8Array(await (await fetch(`${base}translate/${n}`)).arrayBuffer())));
+const hooks = { translate,
   progress(v, text) { postMessage({ progress: v, text }); }, ocr,
   async image(f, max, alpha) { const b = await bitmap(f), d = draw(b, max).paint(alpha ? null : "#fff"); return { data: await bytes(d.c, alpha ? "image/png" : "image/jpeg"), w: d.w, h: d.h }; },
   async scan(f, pts, look) { const b = await bitmap(f), d = draw(b, 3000).paint("#fff"), r = clean(straighten(d.x.getImageData(0, 0, d.w, d.h), pts || await edges(f) || WHOLE), look), c = new OffscreenCanvas(r.width, r.height); c.getContext("2d").putImageData(r, 0, 0); return { data: await bytes(c, "image/jpeg", .82), w: r.width, h: r.height }; },

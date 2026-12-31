@@ -1,12 +1,12 @@
 // Runs every tool in Node on real sample files. node --test test/
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs";
 import { createWorker } from "tesseract.js";
-import * as pdf from "../src/pdf.js"; import { run, fields, view } from "../src/jobs.js"; import { readXlsx } from "../src/office.js";
+import * as pdf from "../src/pdf.js"; import { run, fields, view } from "../src/jobs.js"; import { translator, unpack } from "../src/translate.js"; import { readXlsx } from "../src/office.js";
 const S = process.env.SAMPLES || new URL("./samples/", import.meta.url).pathname, OUT = process.env.OUT || "/tmp/mo"; fs.mkdirSync(OUT, { recursive: true });
 const rd = p => new Uint8Array(fs.readFileSync(p)), F = n => ({ id: n, name: n, data: rd(S + "/" + n) }), root = new URL("..", import.meta.url).pathname;
 pdf.useFonts({ deva: rd(root + "public/fonts/Mukta-Regular.ttf"), gujr: rd(root + "public/fonts/MuktaVaani-Regular.ttf") });
 const photo = f => { const i = new pdf.m.Image(f.data); return { data: f.data, w: i.getWidth(), h: i.getHeight() }; }; let tw;
-const hooks = { image: async f => photo(f), scan: async f => photo(f), progress() {},
+const hooks = { translate: translator(async n => unpack(n, rd(root + "public/translate/" + n))), image: async f => photo(f), scan: async f => photo(f), progress() {},
   async ocr(png, lang) { tw ||= await createWorker("eng", 1, { langPath: root + "public/lang", gzip: false, cacheMethod: "none" }); const r = await tw.recognize(Buffer.from(png), { pdfTextOnly: true }, { pdf: true, text: true }); return { text: r.data.text, pdf: Uint8Array.from(r.data.pdf) }; } };
 test.after(() => tw?.terminate());
 const go = async (id, files, o = {}) => { const r = await run(id, files.map(f => typeof f === "string" ? F(f) : f), o, hooks); r.files.forEach((f, i) => { if (i < 3) fs.writeFileSync(`${OUT}/${id}${i || ""}.${f.name.split(".").pop()}`, f.data); }); return r; };
@@ -61,4 +61,9 @@ test("forms", async () => {
   if (!fs.existsSync(S + "/form.pdf")) return assert.fail("no form sample");
   const f = F("form.pdf"), w = fields(f, 0); assert.ok(w.length >= 3); const it = w.map(k => ({ type: "fill", page: 0, index: k.index, value: k.kind === "text" ? "Asha" : k.kind === "check" ? true : k.options[1] }));
   await go("forms", [f], { items: it }); const g = fields({ ...F("form.pdf"), id: "g", data: rd(OUT + "/forms.pdf") }, 0); assert.equal(g.find(k => k.kind === "text").value, "Asha"); assert.notEqual(g.find(k => k.kind === "check").value, "Off"); assert.ok(view(f, 0, 300).jpg.length > 500);
+});
+test("translate", async t => {
+  const n = F("notes.pdf"); for (const [to, r] of [["hi", /[\u0900-\u097f]/g], ["gu", /[\u0a80-\u0aff]/g]]) await t.test(to, async () => { const x = await go("translate", [n], { to, read: true }), s = text(doc(x)); assert.ok(s.match(r).length > 120 && !/Green plants|Leaves take/.test(s) && /example\.com/.test(s)); assert.ok(x.files[0].data.length < 900000, "size " + x.files[0].data.length); assert.match(x.files[0].name, to === "hi" ? /Hindi/ : /Gujarati/); fs.writeFileSync(`${OUT}/tr-${to}.png`, pdf.render(doc(x).loadPage(0), 1.2).asPNG()); });
+  await t.test("scan", async () => { const x = await go("translate", ["scan.pdf"], { to: "hi", read: true, lang: "eng" }); assert.match(text(doc(x)), /[\u0900-\u097f]/); assert.doesNotMatch(text(doc(x)), /ओओ/); fs.writeFileSync(`${OUT}/tr-scan.png`, pdf.render(doc(x).loadPage(0), 1.2).asPNG()); });
+  await fails(go("translate", [n], { to: "en" }), "none");
 });

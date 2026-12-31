@@ -882,9 +882,188 @@ such which who whom what when where how why also into over under about between t
 છે છું હતો હતી હતા અને કે માં થી પર આ તે એક પણ ને ના ની નો નું""".split())
 
 
+BULLET = re.compile(r"\s*([•▪◦●*–-]|\(?(\d{1,3}|[a-zA-Z])[.)])\s+")
+LANGUAGES = [("hi", "Hindi"), ("gu", "Gujarati"), ("en", "English")]
+
+
+def _paragraphs(page):
+    """The page's text in pieces that belong together: (box, text, first letter's look, line boxes)."""
+    out = []
+    for block in _text_blocks(page):
+        for box, lines in _columns(block):
+            part = []
+            for ln in lines:
+                if abs(ln["dir"][1]) > .01 or ln["dir"][0] < 0:              # slanted or upright text stays as it is
+                    continue
+                spans = [s for s in ln["spans"] if s["text"].strip()]
+                item = (ln["bbox"], "".join(s["text"] for s in ln["spans"]).strip(), max(spans, key=lambda s: len(s["text"])))
+                last = part[-1] if part else None
+                if last and (BULLET.match(item[1]) or abs(item[2]["size"] - last[2]["size"]) > .15 * last[2]["size"]
+                             or last[0][2] < box[2] - .25 * (box[2] - box[0]) and re.search(r"[.!?।:]$", last[1])):
+                    out.append(part)
+                    part = []
+                part.append(item)
+            if part:
+                out.append(part)
+    return out
+
+
+def _paper(shot, r):
+    """The most common colour in a part of a page picture."""
+    box = r.irect & shot.irect
+    if box.is_empty:
+        return 1, 1, 1
+    seen = Counter(shot.pixel(x, y) for x in range(box.x0, box.x1, 2) for y in range(box.y0, box.y1))
+    return tuple(v / 255 for v in seen.most_common(1)[0][0])
+
+
+def translate_pdf(path, o, c):
+    """Puts the translation where the old text was, in the same size and colour."""
+    import pymupdf
+    from . import translate
+    want = o["to"]
+    with c.open(path) as d:
+        chosen, jobs, empty = some_pages(o["pages"], len(d)), [], []
+        scans = set(core.scanned_pages(d)) & set(chosen)
+        for i in chosen:
+            page = d[i]
+            _upright(page)
+            if i in scans and o["read"]:
+                ocr.add_text_layer(page, o["lang"])
+            found = _paragraphs(page)
+            if not found:
+                empty.append(i)
+            for part in found:
+                text = re.sub(r"([a-z])- (?=[a-z])", r"\1", " ".join(p[1] for p in part))
+                mark = BULLET.match(text)
+                body = text[mark.end():] if mark else text
+                have = translate.language(re.sub(r"\S+@\S+|https?://\S+|www\.\S+", "", body))
+                if i in scans and not re.search("[A-Za-z]{3}|[\u0900-\u0aff]{2}", body):
+                    continue                              # lines of a table, misread as letters
+                if have and have != want:
+                    jobs.append((i, part, mark.group().strip() if mark else "", body, have))
+        if not jobs:
+            if empty and len(empty) == len(chosen):
+                raise ConvertError("none", "No readable text was found", "If this is a scan, switch on “Read text in scanned pages”.")
+            raise ConvertError("none", f"This PDF is already in {translate.NAMES[want]}", "Choose another language to translate into.")
+        new, done = {}, 0
+        for have in sorted({j[4] for j in jobs}):
+            mine = [k for k, j in enumerate(jobs) if j[4] == have]
+            got = translate.translate([jobs[k][3] for k in mine], have, want, lambda a, b: c.progress(done + len(mine) * a // max(b, 1), len(jobs)))
+            new.update(zip(mine, got))
+            done += len(mine)
+        small = set()
+        for i in sorted({j[0] for j in jobs}):
+            page, here = d[i], [(k, j) for k, j in enumerate(jobs) if j[0] == i]
+            shot = page.get_pixmap(dpi=72, alpha=False) if i in scans else None
+            boxes = [pymupdf.Rect(ln[0]) for part in _paragraphs(page) for ln in part]
+            edges = [pymupdf.Rect(r) for t in page.find_tables() for r in t.cells if r] if page.get_drawings() else []
+            for _, j in here:
+                for box, *_ in j[1]:
+                    r = pymupdf.Rect(box)
+                    if shot:                                     # cover the picture of the words with the paper's own colour
+                        r += (-2, -r.height * .12, 2, r.height * .28)
+                        page.add_redact_annot(r, fill=_paper(shot, r))
+                    else:
+                        page.add_redact_annot(r + (0, r.height * .22, 0, -r.height * .22), fill=False)
+            page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS if i in scans else pymupdf.PDF_REDACT_IMAGE_NONE,
+                                  graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+            for k, (_, part, mark, _, _) in here:
+                r, look = pymupdf.Rect(part[0][0]), part[0][2]
+                for box, *_ in part:
+                    r |= pymupdf.Rect(box)
+                middle = len(part) < 4 and abs((r.x0 + r.x1) - page.rect.width) < 12 and r.x0 > page.rect.width * .15
+                size = look["size"] if i not in scans else sum(p[0][3] - p[0][1] for p in part) / len(part) * .95
+                cell = next((e for e in edges if e.contains((r.x0 + 1, (r.y0 + r.y1) / 2)) and e.width < page.rect.width * .95), None)
+                beside = [b.x0 for b in boxes if b.x0 >= r.x1 - 1 and b.y0 < r.y1 and b.y1 > r.y0]
+                below = [b.y0 for b in boxes if b.y0 >= r.y1 - 2 and b.x0 < r.x1 and b.x1 > r.x0]
+                right = min(beside + [cell.x1 if cell else max(r.x1, page.rect.width - max(30, min(r.x0, 72)))]) - 2
+                bottom = min(below + [cell.y1 if cell else page.rect.height - 18])
+                room = pymupdf.Rect(page.rect.width - right if middle else r.x0, r.y0, right, max(bottom, r.y1 + 1))
+                if len(part) > 1 and not middle:
+                    room.x1 = max(r.x1 + 2, min(right, r.x1 + r.width * .05))
+                bold = look["flags"] & 16 or "bold" in look["font"].lower()
+                css = (f"p {{font-family:sans-serif;font-size:{size:.1f}px;line-height:1.2;color:#{look['color']:06x};margin:0;"
+                       f"font-weight:{'bold' if bold else 'normal'};text-align:{'center' if middle else 'left'}}}")
+                _, scale = page.insert_htmlbox(room, f"<p>{_esc((mark + ' ' + new[k]).strip())}</p>", css=css, scale_low=0)
+                if scale < .7:
+                    small.add(i)
+        if small:
+            c.warnings.append(f"The translation is longer than the space on {_list_pages(sorted(small))}, so the letters there are small.")
+        if scans and not o["read"]:
+            c.warnings.append(f"Scanned {_list_pages(sorted(scans))} stayed as they are.")
+        c.notes.append("Translated on this computer. Check names, numbers and important sentences")
+        try:
+            d.subset_fonts()
+        except Exception:
+            pass                                          # only makes the file larger
+        return [c.save(d, f" - {translate.NAMES[want]}")]
+
+
+def _ask_ai(text, count, c):
+    """A summary written by the AI model in Ollama, a free program that runs on this same computer."""
+    import json
+    import urllib.error
+    import urllib.request
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # never leaves this computer
+
+    def ask(where, body=None, wait=5):
+        q = urllib.request.Request(OLLAMA + where, json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
+        with direct.open(q, timeout=wait) as r:
+            return json.load(r)
+    try:
+        have = ask("/api/tags").get("models", [])
+    except (OSError, ValueError):
+        raise ConvertError("ai", "The AI helper isn't running", "It needs Ollama, a free program from ollama.com that works without internet once set up. "
+                           "Start Ollama and try again, or choose “Pick the main sentences”.")
+    # models marked cloud would send the file over the internet
+    names = [m["name"] for m in have if not m.get("remote_host") and "cloud" not in m["name"] and not re.search("embed|bge|minilm", m["name"])]
+    if not names:
+        raise ConvertError("ai", "Ollama has no model on this computer yet", "Open Command Prompt while online and type: ollama pull gemma3:4b")
+
+    def write(what):
+        try:
+            got = ask("/api/generate", {"model": names[0], "prompt": what, "stream": False, "options": {"temperature": .2, "num_ctx": 8192}}, 1200)
+        except (OSError, ValueError):
+            raise ConvertError("ai", "The AI helper stopped before it was done", "This computer may be short of memory. Try a smaller model in Ollama, "
+                               "or choose “Pick the main sentences”.")
+        return re.sub(r"(?s)<think>.*?</think>", "", got.get("response", "")).strip()
+    parts = [text[k:k + 9000] for k in range(0, len(text), 9000)]
+    notes = []
+    for k, p in enumerate(parts):
+        c.progress(k, len(parts) + 1)
+        if len(parts) > 1:
+            notes.append(write("List the most important facts of this part of a document, in its own language. Use only what the text says.\n\n" + p))
+    c.progress(len(parts), len(parts) + 1)
+    said = write(f"Summarise the text below for a student in {count} short bullet points, in the same language as the text. Use only what the text says. "
+                 "Start every point with '- ' and write nothing else.\n\n" + ("\n".join(notes)[:20000] if notes else text))
+    points = [re.sub(r"^\s*([-*•]|\d+[.)])\s*", "", ln).replace("**", "").strip() for ln in said.splitlines() if ln.strip()]
+    if not points:
+        raise ConvertError("ai", "The AI helper gave no answer", "Try again, or choose “Pick the main sentences”.")
+    return points, names[0]
+
+
+OLLAMA = "http://127.0.0.1:11434"
+
+
 def key_points(path, o, c):
-    """Picks the sentences that carry the most repeated ideas. No AI, so nothing is reworded or made up."""
+    """Picks the sentences that carry the most repeated ideas, or lets a local AI model write the summary."""
     from docx import Document
+    if o.get("how") == "ai":
+        with c.open(path) as d:
+            text = "\n".join(p.get_text(sort=True) for p in d).strip()
+        if len(text) < 200:
+            raise ConvertError("none", "There isn't enough text to summarise", "If this PDF is a scan, use “Read scanned PDF” first.")
+        points, model = _ask_ai(text, o["count"], c)
+        doc = Document()
+        doc.add_heading(f"Summary: {Path(path).stem}", 1)
+        for p in points:
+            doc.add_paragraph(p, style="List Bullet")
+        c.notes.append(f"Written by {model} on this computer. AI can make mistakes, so check it against the file")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp) / "out.docx"
+            doc.save(t)
+            return [_deliver(t, c.folder, c.stem + " - summary", ".docx")]
     with c.open(path) as d:
         sents = []
         for i, p in enumerate(d):
@@ -1044,9 +1223,15 @@ _all = [
 
     Tool("ocr", READ, "Read scanned PDF", "Make scans searchable (OCR)", P, ocr_pdf, [LANG, Opt("all", "Read every page again", "check", False)], button="Read text"),
     Tool("compare", READ, "Compare PDF", "See what changed", P, compare, together=True, button="Compare"),
-    Tool("points", READ, "Key points", "Main sentences from a file", P, key_points, [
-        Opt("count", "How many", "choice", "10", [("5", "5"), ("10", "10"), ("20", "20")])], button="Find key points"),
+    Tool("translate", READ, "Translate PDF", "English, Hindi and Gujarati", P, translate_pdf, [
+        Opt("to", "Translate into", "choice", "hi", LANGUAGES),
+        Opt("read", "Read text in scanned pages", "check", True),
+        Opt("lang", LANG.label, "choice", "eng", ocr.LANGS, ("read", (True,))), PAGES], button="Translate"),
+    Tool("points", READ, "Summary", "Main points of a file", P, key_points, [
+        Opt("how", "How", "choice", "pick", [("pick", "Pick the main sentences"), ("ai", "Let AI write it")],
+            hint="AI needs Ollama, a free program that runs on this laptop."),
+        Opt("count", "How many", "choice", "10", [("5", "5"), ("10", "10"), ("20", "20")])], button="Make summary"),
     Tool("workflow", READ, "Workflow", "Run several tools in one go", P, workflow, button="Run steps"),
 ]
 TOOLS = {t.id: t for t in _all}
-STEPS = ["ocr", "rotate", "remove", "extract", "numbers", "watermark", "compress", "to_pdfa", "protect", "to_word", "to_slides", "to_excel", "to_jpg", "to_md"]
+STEPS = ["ocr", "translate", "rotate", "remove", "extract", "numbers", "watermark", "compress", "to_pdfa", "protect", "to_word", "to_slides", "to_excel", "to_jpg", "to_md"]
