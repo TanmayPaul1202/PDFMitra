@@ -6,6 +6,8 @@
 
 ## Download
 
+The website is https://tanmaypaul1202.github.io/PDFMitra/ (source in `website/`, built with `node website/build.mjs`).
+
 Get the newest version from the [Releases page](../../releases/latest).
 
 | Device | File | How to install |
